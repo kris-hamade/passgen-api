@@ -48,8 +48,8 @@ Keep admin keys and real passwords out of the chat.
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/kris-hamade/Password_Generator.git
-   cd Password_Generator
+   git clone https://github.com/kris-hamade/passgen-api.git
+   cd passgen-api
    ```
 
 2. **Install dependencies**
