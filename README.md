@@ -2,6 +2,29 @@
 
 A high-security password generation API that combines OS entropy with quantum random number generation (QRNG) for maximum cryptographic security. Built with Node.js and Express, featuring Docker containerization, GitHub Actions CI/CD, dice rolling for tabletop games, and secure admin endpoints.
 
+## API reference
+
+Open [Swagger UI](http://localhost:8080/docs/) to explore the six operations. Try
+`GET /healthz` first. The [OpenAPI document](openapi.json) is served at
+[/openapi.json](http://localhost:8080/openapi.json) and contains request and
+response examples. Only `POST /v1/admin/reseed` requires an `x-api-key` header.
+
+Behind Nginx, use the existing API hostname for both paths. Forward `/docs/`
+(including its assets) and `/openapi.json` to the same upstream as `/v1/`.
+The server URL in the spec is `/`, so Swagger uses the current origin.
+
+### Use with an AI chat
+
+Replace `api.example.com` with your hostname and paste this into the chat.
+
+> Read https://api.example.com/openapi.json and use https://api.example.com as
+> the base URL. Follow the documented parameters and response schemas. Use only
+> public operations. If you cannot make HTTP requests, show me a curl command
+> I can run locally. Do not invent results.
+
+If the chat cannot open the URL, attach `openapi.json` and include the base URL.
+Keep admin keys and real passwords out of the chat.
+
 ## 🔐 Security Features
 
 - **Dual Entropy Sources**: Combines OS CSPRNG with quantum random number generation
@@ -25,8 +48,8 @@ A high-security password generation API that combines OS entropy with quantum ra
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/kris-hamade/passgen-api.git
-   cd passgen-api
+   git clone https://github.com/kris-hamade/Password_Generator.git
+   cd Password_Generator
    ```
 
 2. **Install dependencies**
@@ -149,14 +172,14 @@ Roll cryptographically secure dice for D&D and tabletop games.
 ```
 GET /v1/roll/d20
 GET /v1/roll/2d6+3
-GET /v1/roll/3d8+2d4+5
+GET /v1/roll/3d8+5
 ```
 
 **Supported Dice Notation:**
 - `d20` - Single d20 roll
 - `2d6+3` - Two d6 dice plus 3
 - `d100` - Percentile dice
-- `3d8+2d4+5` - Complex expressions
+- `3d8+5` - Three d8 dice plus 5
 - `d20+5` - Attack roll with modifier
 
 **Response:**

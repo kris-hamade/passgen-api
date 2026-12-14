@@ -20,6 +20,8 @@
 
 const http = require('http');
 const express = require('express');
+const swaggerUi = require('swagger-ui-express');
+const openapi = require('./openapi.json');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const dotenv = require('dotenv');
@@ -105,6 +107,14 @@ async function main() {
         legacyHeaders: false
         // Using default keyGenerator which properly handles IPv6 and proxy headers
         // with our trust proxy: 1 configuration
+    }));
+
+    // Serve the same document to Swagger UI and clients behind the reverse proxy.
+    app.get('/openapi.json', (req, res) => res.json(openapi));
+    app.use('/docs', swaggerUi.serve, swaggerUi.setup(null, {
+        customSiteTitle: 'Password Generator API',
+        swaggerUrl: '/openapi.json',
+        swaggerOptions: { validatorUrl: null, displayOperationId: true }
     }));
 
     // Generic router using the routes table (catch-all without pattern)

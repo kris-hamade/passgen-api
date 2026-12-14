@@ -1,0 +1,351 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Password Generator API",
+    "version": "1.0.0",
+    "description": "Generate passwords, roll dice, and request random integers. Use the origin serving this document as the base URL. For a file attachment, supply the API base URL separately. Send request bodies as application/json (16 KiB maximum). Only admin reseeding requires a caller key. The default rate limit is 60 requests per IP per minute. [OpenAPI JSON](/openapi.json)"
+  },
+  "servers": [{ "url": "/", "description": "Current API host" }],
+  "paths": {
+    "/v1/passwords": {
+      "post": {
+        "tags": ["Passwords"],
+        "operationId": "generatePasswords",
+        "summary": "Generate one or more passwords",
+        "description": "Send {} for defaults. Enable at least one character class and leave at least two distinct characters after filtering. The server must have QRNG enabled and configured. Never send a QRNG key in this request.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasswordOptions" },
+              "example": { "length": 16, "count": 1, "includeSymbols": true }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Passwords and effective settings. Example values are for illustration only.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasswordResult" },
+                "example": {
+                  "passwords": ["Kx9#mP3$vL7@nQ4!"],
+                  "meta": {
+                    "mode": "charset", "length": 16, "charsetSize": 76,
+                    "classes": { "lower": true, "upper": true, "digits": true, "symbols": true },
+                    "excludeAmbiguous": true, "requireEachClass": true,
+                    "sources": { "qrng": true }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "QRNG is disabled or the server has no QRNG key. Malformed JSON can also return HTML.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": {
+                  "error": "QRNG not configured",
+                  "requiredEnv": ["QRNG_ENABLED=true", "QRNG_API_KEY=<your key>", "QRNG_URL=<optional override>"]
+                }
+              },
+              "text/html": { "schema": { "type": "string" } }
+            }
+          },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": {
+            "description": "Generation failed, for example because the filtered character set was too small.",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/v1/roll": {
+      "post": {
+        "tags": ["Dice"],
+        "operationId": "rollDice",
+        "summary": "Roll a dice expression one or more times",
+        "description": "Prefer this operation for modifiers such as 2d6+3. Read each total from summary.individualResults. The input rolls is a count, while the output rolls is an array.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["expression"],
+                "properties": {
+                  "expression": {
+                    "type": "string", "minLength": 1,
+                    "description": "Use d20, 2d6+3 or d100-10. Use 1 to 100 dice with 1 to 1000 sides. For multiple dice groups, roll each separately and combine totals."
+                  },
+                  "rolls": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1 }
+                }
+              },
+              "example": { "expression": "2d6+3", "rolls": 1 }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/DiceResult" },
+          "400": { "$ref": "#/components/responses/InvalidDice" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/roll/{expression}": {
+      "get": {
+        "tags": ["Dice"],
+        "operationId": "rollDiceOnce",
+        "summary": "Roll once using a path parameter",
+        "description": "Use a simple path such as /v1/roll/d20. The router reads the raw path. Use POST /v1/roll for a plus sign or other characters that clients may percent-encode.",
+        "parameters": [{
+          "name": "expression", "in": "path", "required": true,
+          "description": "Dice notation with 1 to 100 dice and 1 to 1000 sides.",
+          "schema": { "type": "string", "minLength": 1 }, "example": "d20"
+        }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/DiceResult" },
+          "400": { "$ref": "#/components/responses/InvalidDice" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/entropy/uint32": {
+      "get": {
+        "tags": ["Entropy"],
+        "operationId": "getEntropyUint32",
+        "summary": "Get random unsigned 32-bit integers",
+        "parameters": [{
+          "name": "count", "in": "query",
+          "description": "Number of integers. The server clamps this value to 1 through 5000.",
+          "schema": { "type": "integer", "minimum": 1, "maximum": 5000, "default": 1024 },
+          "example": 3
+        }],
+        "responses": {
+          "200": {
+            "description": "Random integers and generation metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object", "required": ["numbers", "meta"],
+                  "properties": {
+                    "numbers": {
+                      "type": "array", "minItems": 1, "maxItems": 5000,
+                      "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+                    },
+                    "meta": {
+                      "type": "object", "required": ["bitsPerNumber", "count", "sources"],
+                      "properties": {
+                        "bitsPerNumber": { "type": "integer", "enum": [32] },
+                        "count": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                        "sources": {
+                          "type": "object", "required": ["os", "qrng", "mixed"],
+                          "properties": {
+                            "os": { "type": "boolean" },
+                            "qrng": { "type": "boolean", "description": "Server configuration flag." },
+                            "mixed": { "type": "boolean" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "numbers": [1234567890, 3987654321, 42],
+                  "meta": { "bitsPerNumber": 32, "count": 3, "sources": { "os": true, "qrng": true, "mixed": true } }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "description": "Random number generation failed." }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": ["Health"],
+        "operationId": "checkHealth",
+        "summary": "Check API availability",
+        "description": "qrngEnabled reports the configuration flag. It does not verify the QRNG key or provider availability.",
+        "responses": {
+          "200": {
+            "description": "The API is responding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object", "required": ["ok", "qrngEnabled"],
+                  "properties": { "ok": { "type": "boolean" }, "qrngEnabled": { "type": "boolean" } }
+                },
+                "example": { "ok": true, "qrngEnabled": true }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/admin/reseed": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "reseedGenerator",
+        "summary": "Manually reseed the server generator",
+        "description": "Administrative operation that changes server state. No request body. Only call with explicit operator authorization.",
+        "security": [{ "AdminApiKey": [] }],
+        "responses": {
+          "200": {
+            "description": "Generator reseeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object", "required": ["ok", "reseededAt"],
+                  "properties": { "ok": { "type": "boolean" }, "reseededAt": { "type": "string", "format": "date-time" } }
+                },
+                "example": { "ok": true, "reseededAt": "2026-01-10T12:00:00.000Z" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing x-api-key header.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "403": {
+            "description": "Incorrect API key.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": {
+            "description": "The server has no admin key configured or reseeding failed.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "AdminApiKey": { "type": "apiKey", "in": "header", "name": "x-api-key" }
+    },
+    "schemas": {
+      "PasswordOptions": {
+        "type": "object",
+        "properties": {
+          "length": { "type": "integer", "minimum": 4, "maximum": 256, "default": 24, "description": "Length of each password. Zero selects the default. Other integers are clamped to the supported range." },
+          "count": { "type": "integer", "minimum": 1, "maximum": 50, "default": 1, "description": "Number of passwords. Clamped to the supported range." },
+          "includeLower": { "type": "boolean", "default": true },
+          "includeUpper": { "type": "boolean", "default": true },
+          "includeDigits": { "type": "boolean", "default": true },
+          "includeSymbols": { "type": "boolean", "default": true },
+          "symbols": { "type": "string", "default": "!@#$%^&*()-_=+[]{}:;<>,.?", "description": "Custom characters used when includeSymbols is enabled. An empty string selects the default symbols." },
+          "excludeAmbiguous": { "type": "boolean", "default": true, "description": "Filters O, 0, I, l, 1, S, 5, B, 8, Z and 2 from the initial character set." },
+          "requireEachClass": { "type": "boolean", "default": true, "description": "Attempt to include each enabled class. Check the output if a strict character policy is required." }
+        }
+      },
+      "PasswordResult": {
+        "type": "object", "required": ["passwords", "meta"],
+        "properties": {
+          "passwords": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string" } },
+          "meta": {
+            "type": "object",
+            "required": ["mode", "length", "classes", "excludeAmbiguous", "requireEachClass", "charsetSize", "sources"],
+            "properties": {
+              "mode": { "type": "string", "enum": ["charset"] },
+              "length": { "type": "integer", "minimum": 4, "maximum": 256 },
+              "classes": {
+                "type": "object", "required": ["lower", "upper", "digits", "symbols"],
+                "properties": {
+                  "lower": { "type": "boolean" }, "upper": { "type": "boolean" },
+                  "digits": { "type": "boolean" }, "symbols": { "type": "boolean" }
+                }
+              },
+              "excludeAmbiguous": { "type": "boolean" },
+              "requireEachClass": { "type": "boolean" },
+              "charsetSize": { "type": "integer", "minimum": 2 },
+              "sources": { "type": "object", "required": ["qrng"], "properties": { "qrng": { "type": "boolean" } } }
+            }
+          }
+        }
+      },
+      "DiceResult": {
+        "type": "object", "required": ["expression", "rolls", "summary"],
+        "properties": {
+          "expression": { "type": "string", "description": "Original input." },
+          "rolls": {
+            "type": "array", "minItems": 1, "maxItems": 100,
+            "items": {
+              "type": "object", "required": ["total", "rolls", "breakdown", "expression"],
+              "properties": {
+                "total": { "type": "integer" },
+                "rolls": { "type": "array", "items": { "type": "integer" } },
+                "expression": { "type": "string", "description": "Lowercase input with whitespace removed." },
+                "breakdown": {
+                  "type": "array",
+                  "items": {
+                    "type": "object", "required": ["notation", "rolls", "modifier", "subtotal"],
+                    "properties": {
+                      "notation": { "type": "string" },
+                      "rolls": { "type": "array", "items": { "type": "integer" } },
+                      "modifier": { "type": "integer" },
+                      "subtotal": { "type": "integer" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "summary": {
+            "type": "object", "required": ["totalRolls", "individualResults", "min", "max", "average"],
+            "properties": {
+              "totalRolls": { "type": "integer", "minimum": 1, "maximum": 100 },
+              "individualResults": { "type": "array", "items": { "type": "integer" } },
+              "min": { "type": "integer" }, "max": { "type": "integer" }, "average": { "type": "number" }
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object", "required": ["error"],
+        "properties": {
+          "error": { "type": "string" }, "message": { "type": "string" }, "ok": { "type": "boolean" },
+          "examples": { "type": "array", "items": { "type": "string" } },
+          "requiredEnv": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "responses": {
+      "DiceResult": {
+        "description": "One result per repetition and a summary across all repetitions.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/DiceResult" },
+            "example": {
+              "expression": "2d6+3",
+              "rolls": [{
+                "total": 8, "rolls": [4, 1], "expression": "2d6+3",
+                "breakdown": [{ "notation": "2d6+3", "rolls": [4, 1], "modifier": 3, "subtotal": 8 }]
+              }],
+              "summary": { "totalRolls": 1, "individualResults": [8], "min": 8, "max": 8, "average": 8 }
+            }
+          }
+        }
+      },
+      "InvalidDice": {
+        "description": "Missing or invalid dice expression. Malformed JSON can also return HTML.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "example": { "error": "Invalid dice expression", "message": "No valid dice notation found in expression", "examples": ["d20", "2d6+3", "d100-10", "3d8+2d4+5"] }
+          },
+          "text/html": { "schema": { "type": "string" } }
+        }
+      },
+      "TooLarge": { "description": "JSON request body exceeds 16 KiB." },
+      "RateLimited": {
+        "description": "Request limit exceeded. Wait before retrying.",
+        "headers": { "Retry-After": { "description": "Seconds until retry.", "schema": { "type": "integer" } } }
+      }
+    }
+  }
+}
